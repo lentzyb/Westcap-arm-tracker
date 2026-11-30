@@ -491,3 +491,18 @@ ul.cb-checks li.block::before { content: "✕"; color: #C8553D; }
 .bonzo-row input { flex: 1; min-width: 0; height: 36px; border: 1px solid var(--line); border-radius: var(--radius); padding: 0 10px; font: inherit; font-size: 13px; }
 .bonzo-connect .link-btn { margin: 8px 0 0; }
 .bonzo-connect p { margin: 6px 0 0; }
+
+/* ARMs tab: ARM → loan officers */
+.chev-inline { display: inline-block; color: var(--slate); transition: transform .15s; margin-right: 2px; }
+tr.arm-row.open .chev-inline { transform: rotate(90deg); }
+tr.arm-row.open td { background: var(--off, #F6F7FA); }
+tr.arm-detail > td { background: #FBFBFD; padding: 0 !important; }
+.arm-panel { padding: 14px 16px 16px; }
+.arm-panel-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-bottom: 10px; }
+.arm-panel-head input { margin-left: auto; height: 34px; border: 1px solid var(--line); border-radius: var(--radius); padding: 0 10px; font: inherit; font-size: 13px; min-width: 200px; }
+table.arm-lo-table { width: 100%; border-collapse: collapse; font-size: 13.5px; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+table.arm-lo-table th { text-align: left; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--slate); font-weight: 500; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+table.arm-lo-table td { padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.arm-lo-table th.num, table.arm-lo-table td.num { text-align: right; }
+table.arm-lo-table tr.arm-lo:hover td { background: #FDF3DC; }
+.arm-panel .arm-more { margin-top: 10px; }

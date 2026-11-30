@@ -49,7 +49,7 @@
   let roster = null;
   async function getRoster() {
     if (roster) return roster;
-    const rows = await fetchAll(() => sb.from("arm_loan_officers").select("nmls_id,full_name,office_city,office_state,active").order("full_name"));
+    const rows = await fetchAll(() => sb.from("arm_loan_officers").select("nmls_id,full_name,office_city,office_state,active,units_12m,volume_12m,branch_name").order("full_name"));
     roster = new Map(rows.map((r) => [r.nmls_id, r]));
     const dl = $("#lo-options");
     if (dl) dl.innerHTML = rows.filter((r) => r.active).map((r) => `<option value="${esc(r.full_name)} (${esc(r.nmls_id)})"></option>`).join("");
@@ -872,14 +872,82 @@
       kpi("Credited loans", num(tot.loans)) + kpi("Captured volume", moneyShort(tot.vol)) + kpi(isAdmin() ? "ARM variable comp" : "Your variable comp", money(tot.comp));
     $("#arm-volume-table").innerHTML = (vol || []).length
       ? `<thead><tr><th>ARM</th><th class="num">Funded loans</th><th class="num">Captured volume</th><th class="num">Existing relationships</th><th class="num">New relationships</th><th class="num">Variable comp</th></tr></thead><tbody>` +
-        vol.map((v) => `<tr><td>${esc(v.arm_name)}</td><td class="num">${num(v.funded_loans)}</td><td class="num">${money(v.captured_volume)}</td><td class="num">${money(v.volume_existing_relationships)}</td><td class="num">${money(v.volume_new_relationships)}</td><td class="num">${money(v.arm_variable_comp)}</td></tr>`).join("") + `</tbody>`
+        vol.map((v) => `<tr class="clickable arm-row" data-arm="${esc(v.arm_id)}" data-name="${esc(v.arm_name)}"><td><span class="chev-inline">›</span> <strong>${esc(v.arm_name)}</strong><div class="muted small">${armCoverage(v.arm_id, deps, sts)}</div></td><td class="num">${num(v.funded_loans)}</td><td class="num">${money(v.captured_volume)}</td><td class="num">${money(v.volume_existing_relationships)}</td><td class="num">${money(v.volume_new_relationships)}</td><td class="num">${money(v.arm_variable_comp)}</td></tr>`).join("") + `</tbody>`
       : `<tr><td class="empty">${isAdmin() ? "No ARMs yet. Add one below once the pilot hire is made." : "No credited loans yet."}</td></tr>`;
+    $$("tr.arm-row", $("#arm-volume-table")).forEach((tr) => tr.addEventListener("click", () => toggleArmLos(tr, deps, sts)));
     renderAssignments(deps, sts, e2);
     $("#loans-table").innerHTML = e3 ? `<tr><td class="empty">${esc(e3.message)}</td></tr>` : (loans || []).length
       ? `<thead><tr><th>Funded</th><th>ARM</th><th>Loan officer</th><th>Realtor</th><th>Loan #</th><th class="num">Amount</th><th>How credited</th><th>Relationship</th></tr></thead><tbody>` +
         loans.map((l) => `<tr><td>${date(l.funded_date)}</td><td>${esc(l.arm_arms?.full_name || "—")}</td><td>${esc(loName(l.originator_nmls))}</td><td>${esc(l.arm_realtors?.full_name || "—")}</td><td>${esc(l.loan_number || "—")}</td><td class="num">${money(l.loan_amount)}</td><td>${esc({ manual: "Manual", los_tag: "LOS tag", co_branded_link: "Co-branded link", mmi_match: "Model Match" }[l.attribution_method])}</td><td>${esc(l.relationship_origin || "—")}</td></tr>`).join("") + `</tbody>`
       : `<tr><td class="empty">No credited loans yet.</td></tr>`;
   };
+
+  // ---------- ARM → their loan officers ----------
+  const liveRow = (r) => { const t = new Date().toISOString().slice(0, 10); return (!r.start_date || r.start_date <= t) && (!r.end_date || r.end_date >= t); };
+  function armLos(armId, deps, sts) {
+    const out = new Map();
+    (sts || []).filter((r) => r.arm_id === armId && liveRow(r)).forEach((r) => {
+      roster?.forEach((l) => { if (l.active && String(l.office_state || "").toUpperCase() === r.state) out.set(l.nmls_id, { lo: l, via: [r.state] }); });
+    });
+    (deps || []).filter((r) => r.arm_id === armId && liveRow(r)).forEach((r) => {
+      const l = roster?.get(r.originator_nmls) || { nmls_id: r.originator_nmls, full_name: `NMLS ${r.originator_nmls}` };
+      const cur = out.get(r.originator_nmls);
+      out.set(r.originator_nmls, { lo: l, via: cur ? ["Direct", ...cur.via] : ["Direct"] });
+    });
+    return [...out.values()].sort((a, b) => Number(b.lo.units_12m || 0) - Number(a.lo.units_12m || 0) || String(a.lo.full_name).localeCompare(String(b.lo.full_name)));
+  }
+  function armCoverage(armId, deps, sts) {
+    const st = (sts || []).filter((r) => r.arm_id === armId && liveRow(r)).map((r) => r.state);
+    const d = (deps || []).filter((r) => r.arm_id === armId && liveRow(r)).length;
+    const n = armLos(armId, deps, sts).length;
+    const parts = [st.length ? st.join(", ") : "", d ? `${d} LO${d > 1 ? "s" : ""} assigned directly` : ""].filter(Boolean);
+    return `${num(n)} LO${n === 1 ? "" : "s"}${parts.length ? " · " + parts.join(" · ") : " · nothing assigned yet"}`;
+  }
+  function toggleArmLos(tr, deps, sts) {
+    const next = tr.nextElementSibling;
+    if (next && next.classList.contains("arm-detail")) { next.remove(); tr.classList.remove("open"); return; }
+    tr.classList.add("open");
+    const list = armLos(tr.dataset.arm, deps, sts);
+    const d = document.createElement("tr");
+    d.className = "arm-detail";
+    let shown = 50, q = "";
+    const draw = () => {
+      const f = q ? list.filter((x) => `${x.lo.full_name} ${x.lo.nmls_id} ${x.lo.office_city || ""}`.toLowerCase().includes(q)) : list;
+      const rows = f.slice(0, shown);
+      d.innerHTML = `<td colspan="${tr.children.length}"><div class="arm-panel">
+        <div class="arm-panel-head"><strong>${esc(tr.dataset.name)}'s loan officers</strong><span class="muted">${num(list.length)} total · click one to open their realtors and listings</span>
+          ${list.length > 10 ? `<input type="search" class="arm-lo-search" placeholder="Find an LO" value="${esc(q)}">` : ""}</div>
+        ${rows.length ? `<table class="arm-lo-table"><thead><tr><th>Loan officer</th><th>Office</th><th>Covered by</th><th class="num">Loans (12 mo)</th><th class="num">Volume (12 mo)</th></tr></thead><tbody>
+          ${rows.map((x) => `<tr class="clickable arm-lo" data-nmls="${esc(x.lo.nmls_id)}"><td><strong>${esc(x.lo.full_name)}</strong><div class="muted">NMLS ${esc(x.lo.nmls_id)}</div></td>
+            <td class="muted">${esc([x.lo.office_city, x.lo.office_state].filter(Boolean).join(", ") || "—")}${x.lo.branch_name ? `<div>${esc(x.lo.branch_name)}</div>` : ""}</td>
+            <td>${x.via.map((v) => `<span class="tchip">${esc(v === "Direct" ? "Assigned" : v)}</span>`).join("")}</td>
+            <td class="num">${num(x.lo.units_12m || 0)}</td><td class="num">${x.lo.volume_12m ? moneyShort(x.lo.volume_12m) : "—"}</td></tr>`).join("")}</tbody></table>`
+          : `<div class="empty">${list.length ? "No LOs match." : "No LOs assigned yet. Use the assignment form below."}</div>`}
+        ${f.length > shown ? `<button type="button" class="btn-outline small arm-more">Show all ${num(f.length)}</button>` : ""}
+      </div></td>`;
+      $$("tr.arm-lo", d).forEach((r) => r.addEventListener("click", (e) => { e.stopPropagation(); openLo(r.dataset.nmls); }));
+      $(".arm-more", d)?.addEventListener("click", (e) => { e.stopPropagation(); shown = Infinity; draw(); });
+      const inp = $(".arm-lo-search", d);
+      if (inp) {
+        inp.addEventListener("click", (e) => e.stopPropagation());
+        inp.addEventListener("input", () => { q = inp.value.trim().toLowerCase(); shown = 50; draw(); const i = $(".arm-lo-search", d); i.focus(); i.setSelectionRange(i.value.length, i.value.length); });
+      }
+    };
+    draw();
+    tr.after(d);
+  }
+  // Jump to the Loan officers tab with one LO open.
+  async function openLo(nmls) {
+    $("#lo-search").value = nmls;
+    $("#lo-filter").value = "";
+    loPage = 0;
+    show("los");
+    for (let i = 0; i < 40; i++) {
+      const tr = $(`#los-table tr.lo-row[data-nmls="${CSS.escape(nmls)}"]`);
+      if (tr) { if (!tr.classList.contains("open")) toggleLoDetail(tr); tr.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
+      await new Promise((r) => setTimeout(r, 150));
+    }
+  }
 
   // Realtor autocomplete for the credit form.
   let rTimer;
