@@ -523,3 +523,24 @@ table.arm-lo-table tr.arm-lo:hover td { background: #FDF3DC; }
 .blank-email .email-box { margin-top: 14px; }
 .arm-actions { display: flex; justify-content: flex-end; margin-bottom: 10px; }
 @media (max-width: 640px) { .email-grid, .email-grid.two { grid-template-columns: 1fr; } }
+
+/* Outreach */
+.spacer { flex: 1; }
+.card-head-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; }
+.card-head-row h3 { margin: 0; }
+.ow-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ow-tools input, .ow-tools select { height: 34px; border: 1px solid var(--line); border-radius: var(--radius); padding: 0 10px; font: inherit; font-size: 13px; background: #fff; }
+#ow-label { cursor: default; }
+.touch-last { margin-top: 6px; }
+.touch-box { margin-top: 10px; background: var(--off, #F6F7FA); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.touch-box textarea { width: 100%; border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; font: inherit; font-size: 13.5px; resize: vertical; background: #fff; }
+.touch-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.touch-row input { height: 34px; border: 1px solid var(--line); border-radius: var(--radius); padding: 0 8px; font: inherit; font-size: 13px; margin-left: 6px; background: #fff; }
+.touch-kind { align-self: flex-start; }
+.pill.ok { background: #E3F6EC; color: #157347; }
+.ow-bonzo-card summary { cursor: pointer; list-style: none; }
+.ow-bonzo-card summary::-webkit-details-marker { display: none; }
+.ow-bonzo-card summary::before { content: "›"; display: inline-block; margin-right: 6px; color: var(--slate); transition: transform .15s; }
+.ow-bonzo-card[open] summary::before { transform: rotate(90deg); }
+.bonzo-events-setup .bonzo-connect { margin-top: 10px; }
+.bonzo-evurl { font-size: 12px !important; color: var(--slate); }

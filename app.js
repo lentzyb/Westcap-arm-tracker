@@ -757,6 +757,65 @@
     await load(st.period === "all" ? "allTime" : "14m");
   }
 
+  // ---------- Outreach touches (calls, voicemails, texts, emails, meetings) ----------
+  const TOUCH = { call: "Call", voicemail: "Voicemail", text: "Text", email: "Email", meeting: "Meeting", other: "Other" };
+  const who = (email) => { const e = String(email || "").toLowerCase(); return e === (me?.email || "").toLowerCase() ? "you" : (armNameByEmail.get(e) || e.split("@")[0]); };
+  const armNameByEmail = new Map();
+  async function loadArmNames() {
+    if (armNameByEmail.size) return;
+    const { data } = await sb.from("arm_arms").select("full_name,email");
+    (data || []).forEach((a) => a.email && armNameByEmail.set(a.email.toLowerCase(), a.full_name));
+  }
+  async function logTouch(t) {
+    const { error } = await sb.from("arm_touches").insert({ ...t, touched_at: t.touched_at || new Date().toISOString() });
+    if (error) { toast(`Couldn't log it: ${error.message}`); return false; }
+    if (location.hash === "#outreach") loaders.outreach();
+    return true;
+  }
+  async function drawLastTouch(el, ids) {
+    if (!el) return;
+    await loadArmNames();
+    const { data } = await sb.from("arm_touches").select("kind,touched_at,made_by,note").in("mmi_agent_id", ids).order("touched_at", { ascending: false }).limit(3);
+    el.innerHTML = (data || []).length ? `Recent: ${data.map((t) => `${TOUCH[t.kind]} ${date(t.touched_at)} by ${esc(who(t.made_by))}${t.note && !t.note.startsWith("Template:") ? ` <span title="${esc(t.note)}">(note)</span>` : ""}`).join(" · ")}` : "No touches logged yet";
+  }
+  function touchForm(panel, m, nmls, done) {
+    panel.dataset.mode = "touch";
+    const now = new Date(); now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+    panel.innerHTML = `<div class="touch-box">
+      <div class="seg touch-kind">${["call", "voicemail", "text", "email", "meeting"].map((k, i) => `<button type="button" data-k="${k}" class="${i === 0 ? "active" : ""}">${TOUCH[k]}</button>`).join("")}</div>
+      <textarea class="touch-note" rows="2" placeholder="Note (optional): what you talked about, next step"></textarea>
+      <div class="touch-row"><label class="muted small">When <input type="datetime-local" class="touch-when" value="${now.toISOString().slice(0, 16)}"></label>
+        <button type="button" class="btn-gold touch-save">Save</button></div></div>`;
+    let kind = "call";
+    $$(".touch-kind button", panel).forEach((b) => b.addEventListener("click", () => { kind = b.dataset.k; $$(".touch-kind button", panel).forEach((x) => x.classList.toggle("active", x === b)); }));
+    $(".touch-save", panel).addEventListener("click", async () => {
+      const w = $(".touch-when", panel).value;
+      const ok = await logTouch({ mmi_agent_id: (m.ids || [m.mmi_agent_id])[0], realtor_name: m.full_name, realtor_email: m.email || null, originator_nmls: nmls || null, kind, note: $(".touch-note", panel).value.trim() || null, touched_at: w ? new Date(w).toISOString() : undefined });
+      if (!ok) return;
+      toast(`${TOUCH[kind]} logged for ${m.full_name}`);
+      panel.innerHTML = ""; panel.dataset.mode = "";
+      done?.();
+    });
+  }
+
+  // Bonzo event hooks: calls, texts and emails made in Bonzo log themselves as touches.
+  async function bonzoEventsSetup(el) {
+    if (!el) return;
+    const [{ data: token, error }, { data: seen }] = await Promise.all([sb.rpc("arm_bonzo_event_token"), sb.rpc("arm_bonzo_events_seen")]);
+    if (error) { el.innerHTML = `<p class="muted small">Couldn't load your Bonzo event link: ${esc(error.message)}</p>`; return; }
+    const url = `${supabaseUrl}/functions/v1/arm-bonzo-events?t=${token}`;
+    const n = seen?.count || 0;
+    el.innerHTML = `<div class="bonzo-connect">
+      <strong>Log your Bonzo calls automatically</strong> ${n ? `<span class="pill ok">Receiving · last ${date(seen.last)}</span>` : `<span class="pill bad">Not set up yet</span>`}
+      <ol><li>In Bonzo, go to <b>Settings → Integrations → Event Hooks</b> and add a new hook.</li>
+        <li>Paste this URL, then turn on the call, voicemail, text and email events (sent and received).</li>
+        <li>Save. From then on, every call, text or email to a realtor in the tracker shows up on the Outreach tab.</li></ol>
+      <div class="bonzo-row"><input type="text" readonly value="${esc(url)}" class="bonzo-evurl"><button type="button" class="btn-outline small bonzo-evcopy">Copy</button></div>
+      <p class="muted small">This link is private to you. Contacts are matched to realtors by email or phone; borrowers and other contacts are ignored.</p></div>`;
+    $(".bonzo-evcopy", el).addEventListener("click", async () => { try { await navigator.clipboard.writeText(url); toast("Link copied"); } catch (_) { $(".bonzo-evurl", el).select(); } });
+    $(".bonzo-evurl", el).addEventListener("focus", (e) => e.target.select());
+  }
+
   // ---------- Push a realtor to the user's own Bonzo ----------
   const first = (n) => String(n || "").trim().split(/\s+/)[0] || "";
   let bonzoConnected = null;
@@ -765,6 +824,7 @@
     return bonzoConnected;
   }
   function relationshipNotes(m, nmls, tx) {
+    if (!m.m14) return [];
     const L = loName(nmls), s14 = relStats(m, "14m", "both"), sAll = relStats(m, "all", "both");
     const last = (tx && tx[0]) || null;
     return [
@@ -781,9 +841,10 @@
     const { data: lastPush } = await sb.from("arm_bonzo_pushes").select("made_by,created_at,ok").in("mmi_agent_id", ids).eq("ok", true).order("created_at", { ascending: false }).limit(1);
     const lp = lastPush?.[0];
     const mine = (me?.email || "").toLowerCase();
-    slot.innerHTML = `<div class="bonzo-bar"><button type="button" class="btn-bonzo">Push to Bonzo</button><button type="button" class="btn-outline small btn-email">Email</button>
+    slot.innerHTML = `<div class="bonzo-bar"><button type="button" class="btn-bonzo">Push to Bonzo</button><button type="button" class="btn-outline small btn-email">Email</button><button type="button" class="btn-outline small btn-touch">Log a touch</button>
       <span class="muted small">${lp ? `Pushed ${date(lp.created_at)}${lp.made_by && lp.made_by.toLowerCase() !== mine ? ` by ${esc(lp.made_by.split("@")[0])}` : " by you"}` : "Adds them to your Bonzo with their deal history in the notes"}</span>
-      <button type="button" class="link-btn bonzo-settings">Bonzo connection</button></div><div class="bonzo-panel"></div>`;
+      <button type="button" class="link-btn bonzo-settings">Bonzo connection</button></div><div class="touch-last muted small"></div><div class="bonzo-panel"></div>`;
+    drawLastTouch($(".touch-last", slot), ids);
     const panel = $(".bonzo-panel", slot), btn = $(".btn-bonzo", slot);
     const connectForm = (thenPush) => {
       panel.dataset.mode = "bonzo";
@@ -794,7 +855,9 @@
           <li>Copy the webhook URL (it starts with <span class="k">https://app.getbonzo.com/api/webhook/</span>) and paste it here.</li></ol>
         <div class="bonzo-row"><input type="url" placeholder="https://app.getbonzo.com/api/webhook/…" class="bonzo-url"><button type="button" class="btn-gold bonzo-save">${thenPush ? "Save and push" : "Save"}</button></div>
         ${bonzoConnected ? `<button type="button" class="link-btn bonzo-disconnect">Disconnect my Bonzo</button>` : ""}
-        <p class="muted small">Your webhook stays private to your login. Pushes always go into your own Bonzo.</p><p class="form-msg"></p></div>`;
+        <p class="muted small">Your webhook stays private to your login. Pushes always go into your own Bonzo.</p><p class="form-msg"></p></div>
+        <div class="bonzo-events-setup"></div>`;
+      bonzoEventsSetup($(".bonzo-events-setup", panel));
       $(".bonzo-save", panel).addEventListener("click", async () => {
         const url = $(".bonzo-url", panel).value.trim();
         if (!/^https:\/\/([a-z0-9-]+\.)*getbonzo\.com\//i.test(url)) return ($(".form-msg", panel).textContent = "That doesn't look like a Bonzo webhook URL.");
@@ -825,6 +888,7 @@
     };
     btn.addEventListener("click", async () => { (await isBonzoConnected()) ? push() : connectForm(true); });
     $(".btn-email", slot).addEventListener("click", () => { panel.dataset.mode === "email" ? (panel.innerHTML = "", panel.dataset.mode = "") : emailPanel(panel, m, nmls); });
+    $(".btn-touch", slot).addEventListener("click", () => { panel.dataset.mode === "touch" ? (panel.innerHTML = "", panel.dataset.mode = "") : touchForm(panel, m, nmls, () => drawLastTouch($(".touch-last", slot), ids)); });
     $(".bonzo-settings", slot).addEventListener("click", async () => { await isBonzoConnected(); panel.innerHTML ? (panel.innerHTML = "") : connectForm(false); });
   }
 
@@ -908,6 +972,13 @@
       $(".em-co", panel).addEventListener("change", refresh);
       $(".em-lo", panel).addEventListener("change", refresh);
     }
+    open.addEventListener("click", () => {
+      const nm = blank ? $(".em-name", panel).value.trim() : m.full_name;
+      if (!nm) return;
+      const loEl = $(".em-lo", panel);
+      const n = blank ? (loEl?.tagName === "SELECT" ? loEl.value : parseId(loEl?.value)) || null : nmls;
+      logTouch({ mmi_agent_id: blank ? null : (m.ids || [m.mmi_agent_id])[0], realtor_name: nm, realtor_email: to.value.trim() || null, originator_nmls: n, kind: "email", note: `Template: ${(T.find((x) => x.id === sel.value) || {}).label || ""}`, source: "email_template" });
+    });
     $(".email-copy", panel).addEventListener("click", async () => {
       try { await navigator.clipboard.writeText(`Subject: ${subj.value}\n\n${body.value}`); toast("Email copied"); } catch (_) { body.select(); }
     });
@@ -1048,6 +1119,78 @@
       await new Promise((r) => setTimeout(r, 150));
     }
   }
+
+  // ---------- Outreach tab: who was reached each week, and who hasn't been reached in 2+ weeks ----------
+  let owStart = (() => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d; })();
+  let owTargets = null;
+  const fmtDay = (d) => d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  $("#ow-prev").addEventListener("click", () => { owStart.setDate(owStart.getDate() - 7); loaders.outreach(); });
+  $("#ow-next").addEventListener("click", () => { owStart.setDate(owStart.getDate() + 7); loaders.outreach(); });
+  $("#ow-this").addEventListener("click", () => { owStart = new Date(); owStart.setHours(0, 0, 0, 0); owStart.setDate(owStart.getDate() - ((owStart.getDay() + 6) % 7)); loaders.outreach(); });
+  ["#ow-search", "#ow-lo", "#ow-never"].forEach((id) => $(id).addEventListener(id === "#ow-search" ? "input" : "change", () => drawStale()));
+  function drawStale() {
+    const t = $("#ow-stale");
+    if (!owTargets) return;
+    const cutoff = Date.now() - 14 * 864e5;
+    const q = $("#ow-search").value.trim().toLowerCase(), lo = $("#ow-lo").value, never = $("#ow-never").checked;
+    const rows = owTargets.filter((r) => (!r.last_touch || new Date(r.last_touch).getTime() < cutoff) && (!never || !r.last_touch) && (!lo || (r.los_14m || []).includes(lo)) &&
+      (!q || `${r.full_name} ${r.office_name || ""}`.toLowerCase().includes(q)));
+    $("#ow-stale").closest(".card").querySelector("h3").textContent = `Not reached in 2+ weeks (${num(rows.length)})`;
+    t.innerHTML = rows.length ? `<thead><tr><th>Agent</th><th>WestCap LOs (14 mo)</th><th class="num">Deals (14 mo)</th><th class="num">Volume (14 mo)</th><th>Last touch</th><th class="num">Days</th></tr></thead><tbody>` +
+      rows.slice(0, 300).map((r) => { const days = r.last_touch ? Math.floor((Date.now() - new Date(r.last_touch)) / 864e5) : null; return `<tr class="clickable ow-agent" data-id="${esc(r.mmi_agent_id)}">
+        <td><strong>${esc(r.full_name)}</strong><div class="muted">${esc(r.office_name || "")}</div></td>
+        <td>${(r.los_14m || []).map((n) => esc(loName(n))).join(", ") || `<span class="muted">—</span>`}</td>
+        <td class="num">${num(r.deals_14m)}</td><td class="num">${moneyShort(r.volume_14m)}</td>
+        <td>${r.last_touch ? `${TOUCH[r.last_kind] || ""} ${date(r.last_touch)} <span class="muted">by ${esc(who(r.last_by))}</span>` : `<span class="pill bad">Never</span>`}</td>
+        <td class="num">${days == null ? "—" : num(days)}</td></tr>`; }).join("") + `</tbody>` + (rows.length > 300 ? `<tfoot><tr><td colspan="6" class="muted">Showing the top 300. Narrow it with the search or LO filter.</td></tr></tfoot>` : "")
+      : `<tr><td class="empty">Everyone on the list has been reached in the last 2 weeks.</td></tr>`;
+    $$("tr.ow-agent", t).forEach((tr) => tr.addEventListener("click", () => {
+      const r = owTargets.find((x) => x.mmi_agent_id === tr.dataset.id);
+      openAgentProfile({ ids: [r.mmi_agent_id], mmi_agent_id: r.mmi_agent_id, full_name: r.full_name, office_name: r.office_name, email: r.email, phone: r.phone }, { nmls: (r.los_14m || [])[0] });
+    }));
+  }
+  loaders.outreach = async () => {
+    await Promise.all([getRoster(), loadArmNames()]);
+    const end = new Date(owStart); end.setDate(end.getDate() + 7);
+    const last = new Date(end); last.setDate(last.getDate() - 1);
+    $("#ow-label").textContent = `${fmtDay(owStart)} – ${fmtDay(last)}, ${last.getFullYear()}`;
+    $("#ow-week").innerHTML = $("#ow-stale").innerHTML = `<tr><td class="empty">Loading…</td></tr>`;
+    try {
+      const [week, targets] = await Promise.all([
+        fetchAll(() => sb.from("arm_touches").select("*").gte("touched_at", owStart.toISOString()).lt("touched_at", end.toISOString()).order("touched_at", { ascending: false })),
+        fetchAll(() => sb.from("arm_outreach_targets").select("*").order("deals_14m", { ascending: false })),
+      ]);
+      owTargets = targets;
+      const agents = new Set(week.map((t) => t.mmi_agent_id || `n:${String(t.realtor_name).toLowerCase()}`));
+      const cnt = (k) => week.filter((t) => k.includes(t.kind)).length;
+      const cutoff = Date.now() - 14 * 864e5;
+      const stale = targets.filter((r) => !r.last_touch || new Date(r.last_touch).getTime() < cutoff).length;
+      $("#ow-kpis").innerHTML = kpi("Agents reached", num(agents.size), `${num(week.length)} touches this week`) + kpi("Calls", num(cnt(["call", "voicemail"])), `${num(cnt(["voicemail"]))} voicemails`) +
+        kpi("Emails and texts", num(cnt(["email", "text"]))) + kpi("Meetings", num(cnt(["meeting"]))) + kpi("Not reached in 2+ weeks", num(stale), `of ${num(targets.length)} on the list`);
+      if (isAdmin()) {
+        const by = new Map();
+        week.forEach((t) => { const k = (t.made_by || "").toLowerCase(); if (!by.has(k)) by.set(k, { n: 0, a: new Set(), call: 0, vm: 0, email: 0, text: 0, meeting: 0 }); const b = by.get(k); b.n++; b.a.add(t.mmi_agent_id || t.realtor_name); if (t.kind === "call") b.call++; else if (t.kind === "voicemail") b.vm++; else if (b[t.kind] != null) b[t.kind]++; });
+        $("#ow-by-arm").innerHTML = by.size ? `<thead><tr><th>Who</th><th class="num">Agents reached</th><th class="num">Calls</th><th class="num">Voicemails</th><th class="num">Emails</th><th class="num">Texts</th><th class="num">Meetings</th></tr></thead><tbody>` +
+          [...by.entries()].sort((a, b) => b[1].a.size - a[1].a.size).map(([e, b]) => `<tr><td>${esc(armNameByEmail.get(e) || e)}</td><td class="num strong">${num(b.a.size)}</td><td class="num">${num(b.call)}</td><td class="num">${num(b.vm)}</td><td class="num">${num(b.email)}</td><td class="num">${num(b.text)}</td><td class="num">${num(b.meeting)}</td></tr>`).join("") + `</tbody>`
+          : `<tr><td class="empty">No outreach logged this week.</td></tr>`;
+      }
+      $("#ow-week").innerHTML = week.length ? `<thead><tr><th>When</th>${isAdmin() ? "<th>By</th>" : ""}<th>Agent</th><th>Type</th><th>Loan officer</th><th>Note</th></tr></thead><tbody>` +
+        week.map((t) => `<tr${t.mmi_agent_id ? ` class="clickable ow-touch" data-id="${esc(t.mmi_agent_id)}"` : ""}><td class="nowrap muted">${new Date(t.touched_at).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</td>
+          ${isAdmin() ? `<td>${esc(armNameByEmail.get((t.made_by || "").toLowerCase()) || t.made_by)}</td>` : ""}<td><strong>${esc(t.realtor_name)}</strong>${t.realtor_email ? `<div class="muted">${esc(t.realtor_email)}</div>` : ""}</td>
+          <td><span class="tchip">${esc(TOUCH[t.kind] || t.kind)}</span></td><td>${t.originator_nmls ? esc(loName(t.originator_nmls)) : `<span class="muted">—</span>`}</td><td class="muted">${esc(t.note || "")}</td></tr>`).join("") + `</tbody>`
+        : `<tr><td class="empty">No outreach logged this week yet. Log calls from any realtor drawer with "Log a touch".</td></tr>`;
+      $$("tr.ow-touch", $("#ow-week")).forEach((tr) => tr.addEventListener("click", () => {
+        const t = week.find((x) => x.mmi_agent_id === tr.dataset.id), r = targets.find((x) => x.mmi_agent_id === tr.dataset.id) || {};
+        openAgentProfile({ ids: [t.mmi_agent_id], mmi_agent_id: t.mmi_agent_id, full_name: r.full_name || t.realtor_name, office_name: r.office_name, email: r.email || t.realtor_email, phone: r.phone }, { nmls: t.originator_nmls || (r.los_14m || [])[0] });
+      }));
+      // LO filter options from the list.
+      const los = [...new Set(targets.flatMap((r) => r.los_14m || []))].sort((a, b) => loName(a).localeCompare(loName(b)));
+      const cur = $("#ow-lo").value;
+      $("#ow-lo").innerHTML = `<option value="">All loan officers</option>` + los.map((n) => `<option value="${esc(n)}"${n === cur ? " selected" : ""}>${esc(loName(n))}</option>`).join("");
+      drawStale();
+      bonzoEventsSetup($("#ow-bonzo"));
+    } catch (err) { fail($("#ow-week"), err); }
+  };
 
   // Realtor autocomplete for the credit form.
   let rTimer;

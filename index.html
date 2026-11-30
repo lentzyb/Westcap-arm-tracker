@@ -53,6 +53,7 @@
         <button data-view="listings">Listings</button>
         <button data-view="realtors">Realtors</button>
         <button data-view="los">Loan officers</button>
+        <button data-view="outreach">Outreach</button>
         <button data-view="cobrand">Co-brand</button>
         <button data-view="arms" id="tab-arms">ARMs</button>
         <button data-view="status" class="admin-only">Status</button>
@@ -172,6 +173,27 @@
       </section>
 
       <!-- ARMs -->
+
+      <!-- Outreach -->
+      <section id="view-outreach" class="view hidden">
+        <div class="filters">
+          <div class="seg"><button type="button" id="ow-prev" aria-label="Previous week">‹</button><button type="button" id="ow-label" class="active" style="min-width:190px"></button><button type="button" id="ow-next" aria-label="Next week">›</button></div>
+          <button type="button" class="btn-outline" id="ow-this">This week</button>
+          <span class="spacer"></span>
+          <button class="btn-gold" data-action="email-agent">Email an agent</button>
+        </div>
+        <div class="kpis" id="ow-kpis"></div>
+        <details class="card ow-bonzo-card"><summary><h3 style="display:inline">Auto-log from Bonzo</h3> <span class="muted small">Set up once so calls, texts and emails made in Bonzo count here</span></summary><div id="ow-bonzo"></div></details>
+        <div class="card admin-only"><h3>By ARM this week</h3><div class="table-wrap"><table id="ow-by-arm"></table></div></div>
+        <div class="card"><h3>Reached this week</h3><p class="muted small">Every call, voicemail, text, email and meeting logged in the tracker. Opening a template with "Open in email" counts as an email.</p><div class="table-wrap"><table id="ow-week"></table></div></div>
+        <div class="card">
+          <div class="card-head-row"><h3>Not reached in 2+ weeks</h3>
+            <div class="ow-tools"><input type="search" id="ow-search" placeholder="Find an agent"><select id="ow-lo"><option value="">All loan officers</option></select>
+              <label class="toggle"><input type="checkbox" id="ow-never"> Never contacted only</label></div></div>
+          <p class="muted small">Agents with 2+ deals with your LOs in the last 14 months, plus anyone you've reached before, whose last touch was 14+ days ago or never. Click an agent to open them and log a touch.</p>
+          <div class="table-wrap"><table id="ow-stale"></table></div>
+        </div>
+      </section>
 
       <!-- Co-brand -->
       <section id="view-cobrand" class="view hidden">
