@@ -848,32 +848,73 @@
       arm: { name: armName, first: first(armName), email: myArm.email || me?.email || "", phone: myArm.phone ? phone(myArm.phone) : "", title: me?.role === "admin" ? "Business Development" : "Agent Relationship Manager" },
     };
   }
-  async function emailPanel(panel, m, nmls) {
+  // blank: the ARM types the agent's info (agents not in the tracker, or a fresh email).
+  async function emailPanel(panel, m, nmls, blank = false) {
     panel.dataset.mode = "email";
     const T = window.ARM_EMAILS || [];
-    const ctx = await emailCtx(m, nmls);
+    let ctx = await emailCtx(m, nmls);
+    let dirty = false;
+    const mine = (me?.los || []).map(String);
+    const loOpts = mine.length && mine.length <= 60 ? mine : null;
     panel.innerHTML = `<div class="email-box">
-      <div class="email-row"><select class="email-tpl">${T.map((t) => `<option value="${t.id}">${esc(t.label)}</option>`).join("")}</select>
-        <span class="muted small">To: ${m.email ? esc(m.email) : "no email on file, add it in your email app"}</span></div>
+      ${blank ? `<div class="email-grid">
+        <label>Agent's name<input class="em-name" placeholder="First and last name" value="${esc(m.full_name || "")}"></label>
+        <label>Brokerage<input class="em-co" placeholder="Optional" value="${esc(m.office_name || "")}"></label>
+        <label>Loan officer${loOpts ? `<select class="em-lo"><option value="">None</option>${loOpts.map((n) => `<option value="${esc(n)}"${n === nmls ? " selected" : ""}>${esc(loName(n))}</option>`).join("")}</select>`
+          : `<input class="em-lo" list="lo-options" placeholder="LO name or NMLS (optional)" value="${nmls ? esc(`${loName(nmls)} (${nmls})`) : ""}">`}</label>
+      </div>` : ""}
+      <div class="email-grid two">
+        <label>Template<select class="email-tpl">${T.map((t) => `<option value="${t.id}">${esc(t.label)}</option>`).join("")}</select></label>
+        <label>To<input class="em-to" type="email" placeholder="agent@brokerage.com" value="${esc(m.email || "")}"></label>
+      </div>
       <input class="email-subject" aria-label="Subject">
       <textarea class="email-body" rows="16" aria-label="Message"></textarea>
       <div class="email-actions"><a class="btn-gold email-open" target="_blank" rel="noopener">Open in email</a><button type="button" class="btn-outline small email-copy">Copy</button>
-        <span class="muted small">Edit anything before sending. ${ctx.lo ? "" : "Open this from an LO's realtor list to include their contact info."}</span></div></div>`;
-    const sel = $(".email-tpl", panel), subj = $(".email-subject", panel), body = $(".email-body", panel), open = $(".email-open", panel);
+        <span class="muted small em-hint"></span></div></div>`;
+    const sel = $(".email-tpl", panel), subj = $(".email-subject", panel), body = $(".email-body", panel), open = $(".email-open", panel), to = $(".em-to", panel);
+    const hint = () => { $(".em-hint", panel).textContent = ctx.lo ? "Edit anything before sending." : "Edit anything before sending. Pick a loan officer to add their contact info."; };
     const fill = () => {
       const t = T.find((x) => x.id === sel.value) || T[0];
       const e = t.build(ctx);
       subj.value = e.subject;
       body.value = e.body + "\n" + window.ARM_EMAIL_SIGNATURE(ctx);
-      link();
+      dirty = false; link(); hint();
     };
-    const link = () => { open.href = `mailto:${encodeURIComponent(m.email || "").replace("%40", "@")}?subject=${encodeURIComponent(subj.value)}&body=${encodeURIComponent(body.value)}`; };
-    sel.addEventListener("change", fill); subj.addEventListener("input", link); body.addEventListener("input", link);
+    const link = () => { open.href = `mailto:${encodeURIComponent(to.value.trim()).replace("%40", "@")}?subject=${encodeURIComponent(subj.value)}&body=${encodeURIComponent(body.value)}`; };
+    const refresh = async () => {
+      const nm = blank ? $(".em-name", panel).value.trim() : m.full_name;
+      const loEl = $(".em-lo", panel);
+      const n = blank ? (loEl.tagName === "SELECT" ? loEl.value : parseId(loEl.value)) || null : nmls;
+      ctx = await emailCtx({ full_name: nm || "there", office_name: blank ? $(".em-co", panel).value.trim() : m.office_name }, n);
+      if (!nm) ctx.r.first = "there";
+      if (!dirty || confirm("Rewrite the email with the new details? Your edits will be replaced.")) fill();
+    };
+    sel.addEventListener("change", () => { if (!dirty || confirm("Switch templates? Your edits will be replaced.")) fill(); });
+    subj.addEventListener("input", () => { dirty = true; link(); });
+    body.addEventListener("input", () => { dirty = true; link(); });
+    to.addEventListener("input", link);
+    if (blank) {
+      $(".em-name", panel).addEventListener("change", refresh);
+      $(".em-co", panel).addEventListener("change", refresh);
+      $(".em-lo", panel).addEventListener("change", refresh);
+    }
     $(".email-copy", panel).addEventListener("click", async () => {
       try { await navigator.clipboard.writeText(`Subject: ${subj.value}\n\n${body.value}`); toast("Email copied"); } catch (_) { body.select(); }
     });
+    if (blank && !m.full_name) ctx.r.first = "there";
     fill();
   }
+  // Standalone composer for any agent, in the side drawer.
+  async function openBlankEmail() {
+    await getRoster();
+    const d = drawer(), body = $(".drawer-body", d);
+    d.classList.remove("hidden");
+    body.innerHTML = `<p class="eyebrow-dark">Email an agent</p><h2 class="drawer-title">New email</h2>
+      <div class="muted">Fill in the agent's info, pick a template, then open it in your email.</div><div class="blank-email"></div>`;
+    const mine = (me?.los || []).map(String);
+    emailPanel($(".blank-email", body), { full_name: "", office_name: "", email: "" }, mine.length === 1 ? mine[0] : null, true);
+  }
+  $$("[data-action='email-agent']").forEach((b) => b.addEventListener("click", openBlankEmail));
 
   async function syncLoDetail(panel, force) {
     const status = $(".lo-status", panel), btn = $(".lo-refresh", panel);

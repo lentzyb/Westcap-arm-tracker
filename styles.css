@@ -516,3 +516,10 @@ table.arm-lo-table tr.arm-lo:hover td { background: #FDF3DC; }
 .email-box textarea { width: 100%; border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; font: inherit; font-size: 13.5px; line-height: 1.5; resize: vertical; background: #fff; color: var(--ink, #1C2333); }
 .email-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .email-actions .btn-gold { text-decoration: none; display: inline-flex; align-items: center; }
+.email-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+.email-grid.two { grid-template-columns: 1fr 1fr; }
+.email-grid label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--slate); min-width: 0; }
+.email-grid input, .email-grid select { width: 100%; min-width: 0; font-weight: 500 !important; }
+.blank-email .email-box { margin-top: 14px; }
+.arm-actions { display: flex; justify-content: flex-end; margin-bottom: 10px; }
+@media (max-width: 640px) { .email-grid, .email-grid.two { grid-template-columns: 1fr; } }
