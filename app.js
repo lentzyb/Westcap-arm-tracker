@@ -781,11 +781,12 @@
     const { data: lastPush } = await sb.from("arm_bonzo_pushes").select("made_by,created_at,ok").in("mmi_agent_id", ids).eq("ok", true).order("created_at", { ascending: false }).limit(1);
     const lp = lastPush?.[0];
     const mine = (me?.email || "").toLowerCase();
-    slot.innerHTML = `<div class="bonzo-bar"><button type="button" class="btn-bonzo">Push to Bonzo</button>
+    slot.innerHTML = `<div class="bonzo-bar"><button type="button" class="btn-bonzo">Push to Bonzo</button><button type="button" class="btn-outline small btn-email">Email</button>
       <span class="muted small">${lp ? `Pushed ${date(lp.created_at)}${lp.made_by && lp.made_by.toLowerCase() !== mine ? ` by ${esc(lp.made_by.split("@")[0])}` : " by you"}` : "Adds them to your Bonzo with their deal history in the notes"}</span>
       <button type="button" class="link-btn bonzo-settings">Bonzo connection</button></div><div class="bonzo-panel"></div>`;
     const panel = $(".bonzo-panel", slot), btn = $(".btn-bonzo", slot);
     const connectForm = (thenPush) => {
+      panel.dataset.mode = "bonzo";
       panel.innerHTML = `<div class="bonzo-connect">
         <strong>Connect your Bonzo (one time)</strong>
         <ol><li>In Bonzo, go to <b>Settings → Integrations</b> and create an inbound <b>Webhook</b> for new prospects.</li>
@@ -823,7 +824,55 @@
       } catch (e) { btn.disabled = false; btn.textContent = "Push to Bonzo"; toast(`Couldn't push: ${e.message}`); }
     };
     btn.addEventListener("click", async () => { (await isBonzoConnected()) ? push() : connectForm(true); });
+    $(".btn-email", slot).addEventListener("click", () => { panel.dataset.mode === "email" ? (panel.innerHTML = "", panel.dataset.mode = "") : emailPanel(panel, m, nmls); });
     $(".bonzo-settings", slot).addEventListener("click", async () => { await isBonzoConnected(); panel.innerHTML ? (panel.innerHTML = "") : connectForm(false); });
+  }
+
+  // ---------- Canned emails to realtors (templates live in emails.js) ----------
+  let myArm = null;
+  async function emailCtx(m, nmls) {
+    if (!myArm) {
+      if (me?.arm_id) { const { data } = await sb.from("arm_arms").select("full_name,email,phone").eq("id", me.arm_id).maybeSingle(); myArm = data || {}; }
+      else myArm = {};
+    }
+    let lo = null;
+    if (nmls) {
+      const { data } = await sb.from("arm_loan_officers").select("full_name,email,mobile_phone,office_phone").eq("nmls_id", nmls).maybeSingle();
+      const nm = data?.full_name || loName(nmls);
+      lo = { name: nm, first: first(nm), nmls, email: data?.email || "", phone: data?.mobile_phone || data?.office_phone ? phone(data.mobile_phone || data.office_phone) : "" };
+    }
+    const armName = myArm.full_name || me?.name || "";
+    return {
+      r: { name: m.full_name, first: first(m.full_name), company: m.office_name || "" },
+      lo,
+      arm: { name: armName, first: first(armName), email: myArm.email || me?.email || "", phone: myArm.phone ? phone(myArm.phone) : "", title: me?.role === "admin" ? "Business Development" : "Agent Relationship Manager" },
+    };
+  }
+  async function emailPanel(panel, m, nmls) {
+    panel.dataset.mode = "email";
+    const T = window.ARM_EMAILS || [];
+    const ctx = await emailCtx(m, nmls);
+    panel.innerHTML = `<div class="email-box">
+      <div class="email-row"><select class="email-tpl">${T.map((t) => `<option value="${t.id}">${esc(t.label)}</option>`).join("")}</select>
+        <span class="muted small">To: ${m.email ? esc(m.email) : "no email on file, add it in your email app"}</span></div>
+      <input class="email-subject" aria-label="Subject">
+      <textarea class="email-body" rows="16" aria-label="Message"></textarea>
+      <div class="email-actions"><a class="btn-gold email-open" target="_blank" rel="noopener">Open in email</a><button type="button" class="btn-outline small email-copy">Copy</button>
+        <span class="muted small">Edit anything before sending. ${ctx.lo ? "" : "Open this from an LO's realtor list to include their contact info."}</span></div></div>`;
+    const sel = $(".email-tpl", panel), subj = $(".email-subject", panel), body = $(".email-body", panel), open = $(".email-open", panel);
+    const fill = () => {
+      const t = T.find((x) => x.id === sel.value) || T[0];
+      const e = t.build(ctx);
+      subj.value = e.subject;
+      body.value = e.body + "\n" + window.ARM_EMAIL_SIGNATURE(ctx);
+      link();
+    };
+    const link = () => { open.href = `mailto:${encodeURIComponent(m.email || "").replace("%40", "@")}?subject=${encodeURIComponent(subj.value)}&body=${encodeURIComponent(body.value)}`; };
+    sel.addEventListener("change", fill); subj.addEventListener("input", link); body.addEventListener("input", link);
+    $(".email-copy", panel).addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(`Subject: ${subj.value}\n\n${body.value}`); toast("Email copied"); } catch (_) { body.select(); }
+    });
+    fill();
   }
 
   async function syncLoDetail(panel, force) {

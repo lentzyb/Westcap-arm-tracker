@@ -506,3 +506,13 @@ table.arm-lo-table td { padding: 8px 10px; border-bottom: 1px solid var(--line);
 table.arm-lo-table th.num, table.arm-lo-table td.num { text-align: right; }
 table.arm-lo-table tr.arm-lo:hover td { background: #FDF3DC; }
 .arm-panel .arm-more { margin-top: 10px; }
+
+/* Canned emails */
+.bonzo-bar .btn-email { height: 34px; }
+.email-box { margin-top: 10px; background: var(--off, #F6F7FA); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.email-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.email-box select, .email-box input { height: 36px; border: 1px solid var(--line); border-radius: var(--radius); padding: 0 10px; font: inherit; font-size: 13.5px; background: #fff; color: var(--navy); }
+.email-box input { width: 100%; font-weight: 600; }
+.email-box textarea { width: 100%; border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; font: inherit; font-size: 13.5px; line-height: 1.5; resize: vertical; background: #fff; color: var(--ink, #1C2333); }
+.email-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.email-actions .btn-gold { text-decoration: none; display: inline-flex; align-items: center; }
