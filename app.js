@@ -861,7 +861,7 @@
     let ctx = await emailCtx(m, nmls);
     let dirty = false;
     const arms = await senderArms();
-    const pickFrom = !me?.arm_id && arms.length > 0;
+    const pickFrom = false; // no signature, so no sender to pick
     const mine = (me?.los || []).map(String);
     const loOpts = mine.length && mine.length <= 60 ? mine : null;
     panel.innerHTML = `<div class="email-box">
@@ -886,7 +886,7 @@
       const t = T.find((x) => x.id === sel.value) || T[0];
       const e = t.build(ctx);
       subj.value = e.subject;
-      body.value = e.body + "\n" + window.ARM_EMAIL_SIGNATURE(ctx);
+      body.value = e.body;
       dirty = false; link(); hint();
     };
     const link = () => { open.href = `mailto:${encodeURIComponent(to.value.trim()).replace("%40", "@")}?subject=${encodeURIComponent(subj.value)}&body=${encodeURIComponent(body.value)}`; };

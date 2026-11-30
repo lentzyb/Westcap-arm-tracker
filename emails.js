@@ -86,12 +86,4 @@ Thanks,`,
     }),
   },
 ]);
-
-window.ARM_EMAIL_SIGNATURE = ({ arm, lo }) => [
-  ``,
-  arm.name,
-  `${arm.title || "Agent Relationship Manager"} | West Capital Lending`,
-  [arm.phone, arm.email].filter(Boolean).join(" · "),
-  ...(lo ? [`Supporting ${lo.name}, NMLS #${lo.nmls}`] : []),
-  `West Capital Lending, Inc. NMLS #1566096 · Equal Housing Opportunity`,
-].join("\n");
+// No signature: the ARM's own email signature is added by their email app.
