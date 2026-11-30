@@ -829,23 +829,29 @@
   }
 
   // ---------- Canned emails to realtors (templates live in emails.js) ----------
-  let myArm = null;
-  async function emailCtx(m, nmls) {
-    if (!myArm) {
-      if (me?.arm_id) { const { data } = await sb.from("arm_arms").select("full_name,email,phone").eq("id", me.arm_id).maybeSingle(); myArm = data || {}; }
-      else myArm = {};
-    }
+  // The email is always signed by an ARM: an ARM signs as themselves, an admin picks which ARM it's from.
+  let armList = null;
+  async function senderArms() {
+    if (armList) return armList;
+    const q = sb.from("arm_arms").select("id,full_name,email,phone,active").order("full_name");
+    const { data } = me?.arm_id ? await q.eq("id", me.arm_id) : await q.eq("active", true);
+    armList = data || [];
+    return armList;
+  }
+  async function emailCtx(m, nmls, fromId) {
+    const arms = await senderArms();
+    const a = arms.find((x) => x.id === (me?.arm_id || fromId)) || arms[0] || {};
     let lo = null;
     if (nmls) {
       const { data } = await sb.from("arm_loan_officers").select("full_name,email,mobile_phone,office_phone").eq("nmls_id", nmls).maybeSingle();
       const nm = data?.full_name || loName(nmls);
       lo = { name: nm, first: first(nm), nmls, email: data?.email || "", phone: data?.mobile_phone || data?.office_phone ? phone(data.mobile_phone || data.office_phone) : "" };
     }
-    const armName = myArm.full_name || me?.name || "";
+    const armName = a.full_name || "";
     return {
       r: { name: m.full_name, first: first(m.full_name), company: m.office_name || "" },
       lo,
-      arm: { name: armName, first: first(armName), email: myArm.email || me?.email || "", phone: myArm.phone ? phone(myArm.phone) : "", title: me?.role === "admin" ? "Business Development" : "Agent Relationship Manager" },
+      arm: { id: a.id, name: armName, first: first(armName), email: a.email || "", phone: a.phone ? phone(a.phone) : "", title: "Agent Relationship Manager" },
     };
   }
   // blank: the ARM types the agent's info (agents not in the tracker, or a fresh email).
@@ -854,6 +860,8 @@
     const T = window.ARM_EMAILS || [];
     let ctx = await emailCtx(m, nmls);
     let dirty = false;
+    const arms = await senderArms();
+    const pickFrom = !me?.arm_id && arms.length > 0;
     const mine = (me?.los || []).map(String);
     const loOpts = mine.length && mine.length <= 60 ? mine : null;
     panel.innerHTML = `<div class="email-box">
@@ -863,7 +871,8 @@
         <label>Loan officer${loOpts ? `<select class="em-lo"><option value="">None</option>${loOpts.map((n) => `<option value="${esc(n)}"${n === nmls ? " selected" : ""}>${esc(loName(n))}</option>`).join("")}</select>`
           : `<input class="em-lo" list="lo-options" placeholder="LO name or NMLS (optional)" value="${nmls ? esc(`${loName(nmls)} (${nmls})`) : ""}">`}</label>
       </div>` : ""}
-      <div class="email-grid two">
+      <div class="email-grid ${pickFrom ? "" : "two"}">
+        ${pickFrom ? `<label>From<select class="em-from">${arms.map((x) => `<option value="${esc(x.id)}"${x.id === ctx.arm.id ? " selected" : ""}>${esc(x.full_name)}</option>`).join("")}</select></label>` : ""}
         <label>Template<select class="email-tpl">${T.map((t) => `<option value="${t.id}">${esc(t.label)}</option>`).join("")}</select></label>
         <label>To<input class="em-to" type="email" placeholder="agent@brokerage.com" value="${esc(m.email || "")}"></label>
       </div>
@@ -885,7 +894,7 @@
       const nm = blank ? $(".em-name", panel).value.trim() : m.full_name;
       const loEl = $(".em-lo", panel);
       const n = blank ? (loEl.tagName === "SELECT" ? loEl.value : parseId(loEl.value)) || null : nmls;
-      ctx = await emailCtx({ full_name: nm || "there", office_name: blank ? $(".em-co", panel).value.trim() : m.office_name }, n);
+      ctx = await emailCtx({ full_name: nm || "there", office_name: blank ? $(".em-co", panel).value.trim() : m.office_name }, n, $(".em-from", panel)?.value);
       if (!nm) ctx.r.first = "there";
       if (!dirty || confirm("Rewrite the email with the new details? Your edits will be replaced.")) fill();
     };
@@ -893,6 +902,7 @@
     subj.addEventListener("input", () => { dirty = true; link(); });
     body.addEventListener("input", () => { dirty = true; link(); });
     to.addEventListener("input", link);
+    $(".em-from", panel)?.addEventListener("change", refresh);
     if (blank) {
       $(".em-name", panel).addEventListener("change", refresh);
       $(".em-co", panel).addEventListener("change", refresh);
